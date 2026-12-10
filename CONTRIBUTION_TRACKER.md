@@ -17,6 +17,8 @@ Published: https://github.com/entrenchedosx/open-source-contributions (public mi
 | 7 | [sqlfluff/sqlfluff](https://github.com/sqlfluff/sqlfluff) | 22,000 | #9369 RF02 false positives for SEMI/ANTI joins | PR [#9471](https://github.com/sqlfluff/sqlfluff/pull/9471) closed: duplicate of the earlier PR #9380 |
 | 8 | [starship/starship](https://github.com/starship/starship) | 49,000 | #7957 tcsh escapes `%` in `env_var` values, so `%h` cannot be used | PR [#7958](https://github.com/starship/starship/pull/7958) open |
 | 9 | [honojs/hono](https://github.com/honojs/hono) | 33,497 | #5722 `parseAccept` gives `q=NaN` and `q=nan` opposite weights | Branch pushed, but this repository rejects PR creation for the account; fix and reasoning posted on the issue |
+| 10 | [pallets/click](https://github.com/pallets/click) | 19,000 | #3914 `show_envvar=True` drops the `auto_envvar_prefix` name from error hints | Fix, test and changelog on branch `fix/show-envvar-auto-prefix`; 174 envvar tests pass; PR creation refused, issue locked so no comment was possible |
+| 11 | [casey/just](https://github.com/casey/just) | 26,000 | #3797 two README typos | Docs fix on branch `fix/readme-typos`; PR creation refused |
 
 Four pull requests are open: sharkdp/bat #4224, pygments #3558 and #3559, and
 starship #7958. sqlfluff #9471 was closed on 2026-12-10: PR #9380 (opened on
@@ -300,6 +302,35 @@ this; `env_var` had no equivalent.
 - Blocked: PR creation is refused for this account on this repository. The
   change and the test output are in a comment on the issue instead.
 
+## Pull request creation is blocked for the account (2026-12-10)
+
+Pull requests opened on 2026-12-09 still work: bat #4224, pygments #3558 and
+#3559, starship #7958. Every attempt on 2026-12-10 fails the same way in three
+unrelated repositories:
+
+| Repository | Result |
+|---|---|
+| honojs/hono | `GraphQL: entrenchedosx does not have the correct permissions to execute CreatePullRequest`; REST `POST /pulls` returns 404 |
+| pallets/click | same two errors |
+| casey/just | same two errors |
+
+Pushes to the forks, cross-repo compare, issue comments and edits to the open
+pull requests still work, so the token and the forks are fine. The open pull
+request limit is not the cause: the account has four open pull requests, and the
+limit applies per repository, where the count is zero.
+
+A public GitHub issue thread reports the identical pair of errors (GraphQL
+`CreatePullRequest` FORBIDDEN, REST 404) for accounts that can still push and
+comment: https://github.com/NousResearch/hermes-agent/issues/131859 and
+https://github.com/ScrollPrize/villa/issues/1743. The usual causes are an
+anti-abuse hold on the account or an unverified primary email address.
+
+What to do: open a compare URL for one of the branches in a browser. GitHub shows
+the real reason there, for example
+https://github.com/pallets/click/compare/main...entrenchedosx:click:fix/show-envvar-auto-prefix?expand=1
+If no reason is shown, verify the primary email at https://github.com/settings/emails
+and then ask GitHub Support to review the account.
+
 ## Next actions (owner)
 
 1. Watch bat #4224, pygments #3558 and #3559, and starship #7958 for reviewer
@@ -308,10 +339,12 @@ this; `env_var` had no equivalent.
    -linked:pr'` as well as a PR search for the issue number. The sqlfluff
    duplicate came from a PR that a comment search did not show.
 1b. Issues checked on 2026-12-10 that already have a PR or a claim: bat #3845,
-   #3878, #3909, #4061, #4120; fd #2256; hexyl #295, #299; black #5828;
+   #3878, #3909, #4061, #4120, #4201; fd #2256; hexyl #299; black #5828;
    nlohmann/json #6106, #6107, #6113, #6225; prettier #20590, #20591, #20608,
    #20630, #20674, #20691; pygments #3247, #3296, #3302, #3466, #3549;
-   vite #23936, #24378. Also open but decided by maintainers, so not taken:
+   vite #23936, #24378; poetry #11326; pytest #15583; starlette #3793 (repo also
+   restricts PRs to collaborators); sd #361; vulture #411; flake8 #1321
+   (maintainer plans the rework himself, two closed attempts). Also open but decided by maintainers, so not taken:
    fd #2199 (breaking change), pygments #3240 (someone is prototyping),
    pytest #15402 (maintainer action plan; the PEP 562 repro passes on main).
 2. Pygments reports no CI checks on the two branches yet. If a maintainer says

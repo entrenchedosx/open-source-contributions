@@ -19,14 +19,18 @@ and a pull request against the upstream repository.
 |---|---|---|
 | sqlfluff/sqlfluff | [#9471](https://github.com/sqlfluff/sqlfluff/pull/9471) | Closed as a duplicate: PR #9380 already fixed the same issue. |
 
-## Branch without a pull request
+## Branches without a pull request
 
-`honojs/hono` issue [#5722](https://github.com/honojs/hono/issues/5722):
-`parseAccept` gave `q=NaN` the weight 0 and `q=nan` the weight 1. The fix and
-the test are on branch
-[`fix/accept-unparseable-q`](https://github.com/entrenchedosx/hono/tree/fix/accept-unparseable-q),
-and the reasoning is in a comment on the issue. This repository refuses pull
-request creation for the account, so the work stays on the branch.
+GitHub refused pull request creation for the account on 2026-12-10 in three
+repositories (`GraphQL: ... does not have the correct permissions to execute
+CreatePullRequest`, REST 404). Pushes, comments and compare still work. These
+changes are complete and tested, and wait for a pull request:
+
+| Project | Issue | Branch | Status |
+|---|---|---|---|
+| pallets/click | [#3914](https://github.com/pallets/click/issues/3914) | [`fix/show-envvar-auto-prefix`](https://github.com/entrenchedosx/click/tree/fix/show-envvar-auto-prefix) | Error hints name the `auto_envvar_prefix` variable. 174 envvar tests pass. |
+| casey/just | [#3797](https://github.com/casey/just/issues/3797) | [`fix/readme-typos`](https://github.com/entrenchedosx/just/tree/fix/readme-typos) | Two README typos. |
+| honojs/hono | [#5722](https://github.com/honojs/hono/issues/5722) | [`fix/accept-unparseable-q`](https://github.com/entrenchedosx/hono/tree/fix/accept-unparseable-q) | Every unparseable `q` value gets weight 1. 33 tests pass. |
 
 ## Files
 
