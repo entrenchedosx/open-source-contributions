@@ -1,0 +1,231 @@
+From 78721308df0a1e0d1bcaf7a5a3c43ae4da9a814d Mon Sep 17 00:00:00 2001
+From: entrenchedosx <aawad11.ma@gmail.com>
+Date: Wed, 9 Dec 2026 22:00:12 +0000
+Subject: [PATCH] Avoid reading whole binary input for content detection
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Content type detection inspects only the first 1024 bytes, but the input
+reader still buffered the entire first line. A binary file without a
+newline, such as an OVA image, was therefore read in full before bat
+printed "<BINARY>".
+
+Cap the first-line pre-read at the inspection limit. Text lines are still
+completed as before. For binary input, the line is completed lazily and
+only when the caller needs the content, which keeps piped output and
+--show-nonprintable unchanged. Suppressed binary input is no longer read
+at all.
+
+Benchmark, 1 GiB zero-filled file, Windows, release build, median of 3:
+before 1.155 s, after 0.018 s.
+
+Fixes #2262
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ CHANGELOG.md      |  1 +
+ src/controller.rs | 13 +++++++
+ src/input.rs      | 87 +++++++++++++++++++++++++++++++++++++++++++++--
+ 3 files changed, 98 insertions(+), 3 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e41b3c2..cc1e0b5 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,7 @@
+ 
+ ## Bugfixes
+ 
++- Don't read the whole first line of binary input for content detection, so `bat` prints `<BINARY>` immediately for huge files without a newline, see #4224 (@entrenchedosx)
+ - Don't let a colon-form SGR sequence (e.g. curly underline `4:3`, 24-bit color `38:2::r:g:b`) reset the tracked ANSI attributes: it used to be misread as SGR 0, dropping bold, colors and underline after the first wrapped line (@waw666waw666)
+ - Track blink (SGR 5 / 25), conceal (SGR 8 / 28), and overline (SGR 53 / 55) in the ANSI style tracker so they are re-emitted like bold, dim, italic, and underline, and are no longer dropped after the first wrapped line when displaying ANSI input, see #4184 (@waw666waw666)
+ - Reject an unknown `--map-syntax` target when the output is not highlighted, instead of silently ignoring it and exiting 0. Closes #4120, see #4166 (@Fleeting-Starfall)
+diff --git a/src/controller.rs b/src/controller.rs
+index 31cfcbe..74a5b88 100644
+--- a/src/controller.rs
++++ b/src/controller.rs
+@@ -9,6 +9,7 @@ use crate::lessopen::LessOpenPreprocessor;
+ #[cfg(feature = "git")]
+ use crate::line_range::LineRange;
+ use crate::line_range::{LineRanges, MaxBufferedLineNumber, RangeCheckResult};
++use crate::nonprintable_notation::BinaryBehavior;
+ use crate::output::{OutputHandle, OutputType};
+ #[cfg(feature = "paging")]
+ use crate::paging::PagingMode;
+@@ -18,6 +19,7 @@ use std::io::{self, BufRead, Write};
+ use std::mem;
+ 
+ use clircle::{Clircle, Identifier};
++use content_inspector::ContentType;
+ 
+ pub struct Controller<'a> {
+     config: &'a Config<'a>,
+@@ -242,6 +244,17 @@ impl Controller<'_> {
+             printer.print_header(writer, input, add_header_padding)?;
+         }
+ 
++        // Binary content that is not printed does not need to be read at all.
++        // Piped output (`loop_through`) still streams the raw bytes.
++        if input.reader.content_type == Some(ContentType::BINARY)
++            && !self.config.loop_through
++            && !self.config.show_nonprintable
++            && !matches!(self.config.binary, BinaryBehavior::AsText)
++        {
++            printer.print_footer(writer, input)?;
++            return Ok(());
++        }
++
+         if !input.reader.first_line.is_empty() {
+             let line_ranges = match self.config.visible_lines {
+                 VisibleLines::Ranges(ref line_ranges) => line_ranges.clone(),
+diff --git a/src/input.rs b/src/input.rs
+index 79c50dc..41d8ef1 100644
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -2,6 +2,7 @@ use std::convert::TryFrom;
+ use std::fs;
+ use std::fs::File;
+ use std::io::{self, BufRead, BufReader, Read};
++use std::mem;
+ use std::path::{Path, PathBuf};
+ 
+ use clircle::{Clircle, Identifier};
+@@ -256,6 +257,8 @@ pub(crate) struct InputReader<'a> {
+     pub(crate) first_line: Vec<u8>,
+     pub(crate) content_type: Option<ContentType>,
+     pub(crate) unbuffered: bool,
++    /// The first line was cut at the inspection limit and must be finished by `read_line`.
++    first_line_truncated: bool,
+ }
+ 
+ impl<'a> InputReader<'a> {
+@@ -273,10 +276,16 @@ impl<'a> InputReader<'a> {
+             (prefix.len(), inspect_content_type(prefix))
+         };
+ 
++        // Only read enough of the first line for content inspection. Completing
++        // the line happens below for text, or lazily in `read_line` for binary
++        // content, so a newline-free binary file cannot force a full-file read
++        // just to detect its type.
+         let mut first_line = vec![];
+-        if buffered_prefix_len > 0 {
+-            reader.read_until(b'\n', &mut first_line)?;
+-        }
++        let first_line_complete = if buffered_prefix_len > 0 {
++            read_prefix(&mut reader, CONTENT_INSPECTION_LIMIT, &mut first_line)?
++        } else {
++            false
++        };
+ 
+         // A small buffer may expose fewer bytes than the first line provides.
+         let first_line_prefix_len = first_line.len().min(CONTENT_INSPECTION_LIMIT);
+@@ -295,10 +304,18 @@ impl<'a> InputReader<'a> {
+             && !(first_line.len() % 2 == 0 && first_line.ends_with(&[0x00, 0x0A]))
+         {
+             read_utf16_line(&mut reader, &mut first_line, 0x0A, 0x00)?;
++        } else if !first_line.is_empty()
++            && content_type != Some(ContentType::BINARY)
++            && !first_line_complete
++        {
++            // A text line longer than the inspection limit is needed in full for
++            // first-line syntax detection and for output.
++            reader.read_until(b'\n', &mut first_line)?;
+         }
+ 
+         Ok(InputReader {
+             inner: Box::new(reader),
++            first_line_truncated: content_type == Some(ContentType::BINARY) && !first_line_complete,
+             first_line,
+             content_type,
+             unbuffered: false,
+@@ -307,7 +324,13 @@ impl<'a> InputReader<'a> {
+ 
+     pub(crate) fn read_line(&mut self, buf: &mut Vec<u8>) -> io::Result<bool> {
+         if !self.first_line.is_empty() {
++            // Binary first lines are only pre-read up to the inspection limit;
++            // finish the line when the caller actually needs the content.
++            let truncated = mem::take(&mut self.first_line_truncated);
+             buf.append(&mut self.first_line);
++            if truncated {
++                self.inner.read_until(b'\n', buf)?;
++            }
+             return Ok(true);
+         }
+ 
+@@ -343,6 +366,32 @@ impl<'a> InputReader<'a> {
+     }
+ }
+ 
++/// Read up to `limit` bytes into `buf`, stopping after a newline.
++///
++/// Returns `true` when the line is complete (newline found or EOF reached), and
++/// `false` when the limit was reached first.
++fn read_prefix<R: BufRead>(reader: &mut R, limit: usize, buf: &mut Vec<u8>) -> io::Result<bool> {
++    while buf.len() < limit {
++        let available = reader.fill_buf()?;
++        if available.is_empty() {
++            return Ok(true);
++        }
++
++        let length = (limit - buf.len()).min(available.len());
++        let chunk = &available[..length];
++        if let Some(position) = chunk.iter().position(|&byte| byte == b'\n') {
++            buf.extend_from_slice(&chunk[..=position]);
++            reader.consume(position + 1);
++            return Ok(true);
++        }
++
++        buf.extend_from_slice(chunk);
++        reader.consume(length);
++    }
++
++    Ok(false)
++}
++
+ fn inspect_content_type(first_line: &[u8]) -> Option<ContentType> {
+     if first_line.is_empty() {
+         return None;
+@@ -468,6 +517,38 @@ fn input_detection_inspects_the_first_line_when_the_buffer_is_small() {
+     assert_eq!(content, &replayed[..]);
+ }
+ 
++#[test]
++fn binary_first_line_is_read_lazily() {
++    let content = vec![0u8; CONTENT_INSPECTION_LIMIT * 8];
++    let mut reader = InputReader::new(&content[..]);
++
++    assert_eq!(Some(ContentType::BINARY), reader.content_type);
++    assert_eq!(CONTENT_INSPECTION_LIMIT, reader.first_line.len());
++
++    let mut line = vec![];
++    assert!(reader.read_line(&mut line).unwrap());
++    assert_eq!(content, line);
++
++    let mut buffer = vec![];
++    assert!(!reader.read_line(&mut buffer).unwrap());
++    assert!(buffer.is_empty());
++}
++
++#[test]
++fn long_text_first_line_is_still_read_in_full() {
++    let mut content = vec![b'a'; CONTENT_INSPECTION_LIMIT * 2];
++    content.push(b'\n');
++    content.extend_from_slice(b"second");
++
++    let mut reader = InputReader::new(&content[..]);
++    assert_eq!(Some(ContentType::UTF_8), reader.content_type);
++    assert_eq!(CONTENT_INSPECTION_LIMIT * 2 + 1, reader.first_line.len());
++
++    let mut line = vec![];
++    assert!(reader.read_line(&mut line).unwrap());
++    assert_eq!(content[..=CONTENT_INSPECTION_LIMIT * 2], line[..]);
++}
++
+ #[test]
+ fn input_detection_does_not_read_twice() {
+     struct OneRead(Option<&'static [u8]>);
+-- 
+2.56.0.windows.2
+
