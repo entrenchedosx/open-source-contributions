@@ -2,6 +2,7 @@
 
 Owner: entrenchedosx
 Last updated: 2026-12-10
+Published: https://github.com/entrenchedosx/open-source-contributions (public mirror of this folder)
 
 ## Status summary
 
